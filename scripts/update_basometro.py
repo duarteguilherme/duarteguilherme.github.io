@@ -37,6 +37,24 @@ def unpack(path, prefix, suffix):
     return json.loads(raw[len(prefix):-len(suffix)])
 
 
+def fetch_proposal_type(proposal):
+    # A roll on an urgency request can list only the underlying bill in the CSV.
+    url = f"https://dadosabertos.camara.leg.br/api/v2/proposicoes/{proposal}"
+    response = subprocess.run(
+        ["curl", "--fail", "--silent", "--show-error", "--location", "--retry", "2",
+         "--max-time", "30", "--header", "Accept: application/json", url],
+        capture_output=True, text=True)
+    if response.returncode:
+        raise ValueError(f"cannot retrieve proposition {proposal}: {response.stderr.strip()}")
+    record = json.loads(response.stdout).get("dados")
+    if not isinstance(record, dict) or str(record.get("id")) != proposal:
+        raise ValueError(f"unexpected record for proposition {proposal}")
+    kind = record.get("siglaTipo")
+    if not isinstance(kind, str) or not kind.strip():
+        raise ValueError(f"missing type for proposition {proposal}")
+    return kind.strip()
+
+
 def validated_ballots(rows, title):
     ballots = {}
     people = {}
@@ -100,9 +118,7 @@ def refresh(year, start, today, directory, types, protected, index, warnings):
             if len(positions) != 1 or not positions <= CHOICES:
                 raise ValueError("ambiguous government position")
             proposal = key.split("-")[0]
-            kind = proposals.get(proposal) or types.get(proposal)
-            if not kind:
-                raise ValueError(f"missing type for proposition {proposal}")
+            kind = proposals.get(proposal) or types.get(proposal) or fetch_proposal_type(proposal)
             title = session["descricao"]
             ballots, people = validated_ballots(votes[key], title)
         except ValueError as error:
